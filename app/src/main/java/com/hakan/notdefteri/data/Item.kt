@@ -9,7 +9,8 @@ enum class ItemType { NOTE, TASK }
  * remindBeforeMinutes: zamanından kaç dakika önce alarm çalsın (0 = önceden alarm yok).
  * locked: true ise başlık ve içerik şifrelidir; [content] AES-256 ile şifrelenmiş veriyi tutar, [title] boştur.
  * deletedAt: null değilse not çöp kutusundadır.
- * archived: true ise not DEPO'dadır ve ana listede görünmez.
+ * archived: true ise not bir depodadır ve ana listede görünmez.
+ * depotId: archived true iken notun bulunduğu deponun kimliği ([Depot.id]).
  * audios: sesli not kayıtlarının dosya yolları.
  */
 data class Item(
@@ -34,4 +35,5 @@ data class Item(
     val voice: Boolean = false,
     /** Dışarıdan eklenen belgelerin (PDF, Word...) dosya yolları. */
     val files: List<String> = emptyList(),
+    val depotId: Int = 0,
 )

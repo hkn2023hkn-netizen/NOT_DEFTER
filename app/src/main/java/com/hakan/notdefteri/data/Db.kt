@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 
 /** Notların ve görevlerin tutulduğu yerel SQLite veritabanı. */
-class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 4) {
+class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -32,10 +32,26 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 4)
                 archived INTEGER NOT NULL DEFAULT 0,
                 audios TEXT NOT NULL DEFAULT '[]',
                 voice INTEGER NOT NULL DEFAULT 0,
-                files TEXT NOT NULL DEFAULT '[]'
+                files TEXT NOT NULL DEFAULT '[]',
+                depot_id INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
+        createDepots(db)
+    }
+
+    /** Depolar tablosu ve eski sürümlerden gelen varsayılan "DEPO". */
+    private fun createDepots(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS depots (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("INSERT OR IGNORE INTO depots (id, name, created_at) VALUES (0, 'DEPO', ${System.currentTimeMillis()})")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -50,6 +66,36 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 4)
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE items ADD COLUMN files TEXT NOT NULL DEFAULT '[]'")
         }
+        if (oldVersion < 5) {
+            // Sürüm 3.9: birden çok depo. Eski DEPO'daki notlar 0 numaralı depoda kalır.
+            db.execSQL("ALTER TABLE items ADD COLUMN depot_id INTEGER NOT NULL DEFAULT 0")
+            createDepots(db)
+        }
+    }
+
+    fun allDepots(): List<Depot> = readableDatabase.query("depots", null, null, null, null, null, "created_at, id").use { c ->
+        buildList {
+            while (c.moveToNext()) add(
+                Depot(
+                    id = c.getInt(c.getColumnIndexOrThrow("id")),
+                    name = c.getString(c.getColumnIndexOrThrow("name")),
+                    createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+                )
+            )
+        }
+    }
+
+    fun putDepot(depot: Depot) {
+        val values = ContentValues().apply {
+            put("id", depot.id)
+            put("name", depot.name)
+            put("created_at", depot.createdAt)
+        }
+        writableDatabase.insertWithOnConflict("depots", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removeDepot(id: Int) {
+        writableDatabase.delete("depots", "id = ?", arrayOf(id.toString()))
     }
 
     fun all(): List<Item> = readableDatabase.query("items", null, null, null, null, null, null).use { c ->
@@ -95,6 +141,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 4)
         put("audios", JSONArray(audios).toString())
         put("voice", if (voice) 1 else 0)
         put("files", JSONArray(files).toString())
+        put("depot_id", depotId)
     }
 
     private fun Cursor.toItem(): Item {
@@ -123,6 +170,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notdefteri.db", null, 4)
             audios = List(audiosJson.length()) { audiosJson.getString(it) },
             voice = getInt(col("voice")) == 1,
             files = List(filesJson.length()) { filesJson.getString(it) },
+            depotId = getInt(col("depot_id")),
         )
     }
 }

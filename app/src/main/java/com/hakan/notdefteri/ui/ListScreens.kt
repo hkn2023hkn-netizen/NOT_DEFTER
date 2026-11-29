@@ -44,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,11 +79,14 @@ fun EmptyHint(text: String) {
     }
 }
 
-/** Arama + DEPO düğmesi (uzun süre saklanan notlar). */
+/**
+ * Arama + DEPO düğmesi (uzun süre saklanan notlar). Birden çok depo olabilir;
+ * [depot] açık deponun kimliğidir, null ise ana liste gösterilir.
+ */
 @Composable
 private fun SearchAndFilter(
     query: String, onQuery: (String) -> Unit,
-    depo: Boolean, onDepo: (Boolean) -> Unit, depoCount: Int,
+    items: List<Item>, depot: Int?, onDepot: (Int?) -> Unit,
 ) {
     Row(
         Modifier
@@ -91,22 +96,23 @@ private fun SearchAndFilter(
     ) {
         CompactSearch(query, onQuery, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        // Mat yeşil, belirgin DEPO düğmesi; seçiliyken koyulaşır
-        Button(
-            onClick = { onDepo(!depo) },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (depo) Color(0xFF3E5B3E) else Color(0xFF6B8F6B),
-                contentColor = Color.White
-            ),
-            shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)
-        ) {
-            Icon(if (depo) Icons.Filled.Close else Icons.Filled.Archive, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (depo) "DEPO'dan çık" else "DEPO ($depoCount)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
+        DepotButton(items, depot, onDepot)
     }
+    val depots by Repository.depots.collectAsState()
+    val open = depots.firstOrNull { it.id == depot }
+    if (open != null) {
+        DepotHeader(open, items.count { it.archived && it.depotId == open.id }, onDeleted = { onDepot(null) })
+    }
+}
+
+/** Öğe, açık olan listeye (ana liste ya da seçili depo) ait mi? */
+private fun Item.inView(depot: Int?) = if (depot == null) !archived else archived && depotId == depot
+
+/** Açık depo silindiyse ana listeye dön. */
+@Composable
+private fun ResetIfDepotMissing(depot: Int?, reset: () -> Unit) {
+    val depots by Repository.depots.collectAsState()
+    if (depot != null && depots.none { it.id == depot }) LaunchedEffect(depot) { reset() }
 }
 
 private fun Item.hasVoice() = voice || audios.isNotEmpty()
@@ -114,20 +120,17 @@ private fun Item.hasVoice() = voice || audios.isNotEmpty()
 @Composable
 fun NotesScreen(notes: List<Item>, onOpen: (Int) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    var depo by rememberSaveable { mutableStateOf(false) }
-    val depoCount = notes.count { it.archived }
-    // DEPO'daki notlar ana listede görünmez; yalnızca DEPO seçilince listelenir
-    val shown = notes.filter {
-        it.archived == depo && it.matches(query)
-    }.sortedForList()
+    var depot by rememberSaveable { mutableStateOf<Int?>(null) }
+    ResetIfDepotMissing(depot) { depot = null }
+    // Depodaki notlar ana listede görünmez; yalnızca o depo seçilince listelenir
+    val inDepot = notes.filter { it.inView(depot) }
+    val shown = inDepot.filter { it.matches(query) }.sortedForList()
     Column {
-        SearchAndFilter(
-            query, { query = it }, depo, { depo = it }, depoCount
-        )
+        SearchAndFilter(query, { query = it }, notes, depot, { depot = it })
         if (shown.isEmpty()) {
             EmptyHint(
                 when {
-                    depo && depoCount == 0 -> "DEPO boş.\nBir notu saklamak için notu açın,\n⋮ menüsünden \"DEPO'ya taşı\"yı seçin."
+                    depot != null && inDepot.isEmpty() -> "Bu depo boş.\nBir notu saklamak için notu açın,\n⋮ menüsünden \"Depoya taşı\"yı seçin."
                     notes.isEmpty() -> "Henüz not yok.\nYeni not için + düğmesine,\nsesli not için mikrofona basın."
                     else -> "Sonuç yok"
                 }
@@ -232,18 +235,19 @@ fun ItemBadges(item: Item) {
 @Composable
 fun TasksScreen(tasks: List<Item>, onOpen: (Int) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    var depo by rememberSaveable { mutableStateOf(false) }
+    var depot by rememberSaveable { mutableStateOf<Int?>(null) }
+    ResetIfDepotMissing(depot) { depot = null }
     var showAllDone by rememberSaveable { mutableStateOf(false) }
-    val depoCount = tasks.count { it.archived }
-    val filtered = tasks.filter { it.archived == depo && it.matches(query) }
+    val inDepot = tasks.filter { it.inView(depot) }
+    val filtered = inDepot.filter { it.matches(query) }
     val active = filtered.filter { !it.done }.sortedWith(
         compareByDescending<Item> { it.pinned }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenByDescending { it.updatedAt }
     )
     val done = filtered.filter { it.done }.sortedByDescending { it.updatedAt }
     Column {
-        SearchAndFilter(query, { query = it }, depo, { depo = it }, depoCount)
+        SearchAndFilter(query, { query = it }, tasks, depot, { depot = it })
         if (filtered.isEmpty()) {
-            EmptyHint(if (depo && depoCount == 0) "DEPO boş." else if (tasks.isEmpty()) "Henüz görev yok.\nYeni görev için + düğmesine basın." else "Sonuç yok")
+            EmptyHint(if (depot != null && inDepot.isEmpty()) "Bu depo boş." else if (tasks.isEmpty()) "Henüz görev yok.\nYeni görev için + düğmesine basın." else "Sonuç yok")
         } else LazyColumn(
             contentPadding = PaddingValues(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

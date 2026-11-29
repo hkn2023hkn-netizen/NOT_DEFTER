@@ -94,6 +94,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -251,6 +252,8 @@ private fun EditorContent(
     var favorite by rememberSaveable { mutableStateOf(original?.favorite ?: false) }
     var locked by rememberSaveable { mutableStateOf(original?.locked ?: false) }
     var archived by rememberSaveable { mutableStateOf(original?.archived ?: false) }
+    var depotId by rememberSaveable { mutableStateOf(original?.depotId ?: 0) }
+    var depotPicker by remember { mutableStateOf(false) }
     var voiceNote by rememberSaveable { mutableStateOf(original?.voice ?: false) }
     var filesSaved by rememberSaveable { mutableStateOf(ArrayList(original?.files ?: emptyList())) }
     var audiosSaved by rememberSaveable { mutableStateOf(ArrayList(original?.audios ?: emptyList())) }
@@ -282,13 +285,13 @@ private fun EditorContent(
             alarmAtDue = alarmAtDue, done = done, createdAt = createdAt,
             updatedAt = System.currentTimeMillis(), pinned = pinned, favorite = favorite, locked = locked,
             archived = archived, audios = audiosSaved.toList(), voice = voiceNote,
-            files = filesSaved.toList(),
+            files = filesSaved.toList(), depotId = depotId,
         )
         return if (locked) base.copy(title = "", content = Vault.encrypt(base.title, base.content)) else base
     }
 
     // Otomatik kayıt: her değişiklikte hemen veritabanına yazılır
-    LaunchedEffect(title, content.text, photosSaved, dueAt, before, alarmAtDue, done, pinned, favorite, locked, archived, audiosSaved, voiceNote, filesSaved) {
+    LaunchedEffect(title, content.text, photosSaved, dueAt, before, alarmAtDue, done, pinned, favorite, locked, archived, depotId, audiosSaved, voiceNote, filesSaved) {
         val exists = Repository.get(id) != null
         try {
             if (exists || !isEmpty()) Repository.upsert(buildItem())
@@ -443,19 +446,21 @@ private fun EditorContent(
                                 onClick = { menu = false; toggleLock() }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (archived) "DEPO'dan çıkar" else "DEPO'ya taşı") },
-                                leadingIcon = { Icon(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, null) },
-                                onClick = {
-                                    menu = false
-                                    archived = !archived
-                                    if (archived) pinned = false
-                                    Toast.makeText(
-                                        context,
-                                        if (archived) "DEPO'ya taşındı. Ana listede görünmez." else "DEPO'dan çıkarıldı",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                                text = { Text(if (archived) "Başka depoya taşı" else "Depoya taşı") },
+                                leadingIcon = { Icon(Icons.Filled.Archive, null) },
+                                onClick = { menu = false; depotPicker = true }
                             )
+                            if (archived) {
+                                DropdownMenuItem(
+                                    text = { Text("Depodan çıkar") },
+                                    leadingIcon = { Icon(Icons.Filled.Unarchive, null) },
+                                    onClick = {
+                                        menu = false
+                                        archived = false
+                                        Toast.makeText(context, "Depodan çıkarıldı", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Dışa aktar / paylaş") },
                                 leadingIcon = { Icon(Icons.Filled.Share, null) },
@@ -468,6 +473,20 @@ private fun EditorContent(
                                     onClick = { menu = false; confirmDelete = true }
                                 )
                             }
+                        }
+                        if (depotPicker) {
+                            DepotPickerDialog(
+                                currentDepotId = if (archived) depotId else null,
+                                onDismiss = { depotPicker = false },
+                                onPick = { picked ->
+                                    depotPicker = false
+                                    depotId = picked
+                                    archived = true
+                                    pinned = false
+                                    val name = Repository.depot(picked)?.name ?: "Depo"
+                                    Toast.makeText(context, "\"$name\" deposuna taşındı. Ana listede görünmez.", Toast.LENGTH_SHORT).show()
+                                }
+                            )
                         }
                     }
                 },
@@ -502,7 +521,8 @@ private fun EditorContent(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
                     Icon(Icons.Filled.Archive, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("Bu not DEPO'da saklanıyor", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val depotName = Repository.depots.collectAsState().value.firstOrNull { it.id == depotId }?.name ?: "DEPO"
+                    Text("Bu not \"$depotName\" deposunda saklanıyor", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (locked) {
