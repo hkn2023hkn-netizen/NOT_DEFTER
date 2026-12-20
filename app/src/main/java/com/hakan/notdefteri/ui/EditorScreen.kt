@@ -262,7 +262,7 @@ private fun EditorContent(
     var pinned by rememberSaveable { mutableStateOf(original?.pinned ?: false) }
     var favorite by rememberSaveable { mutableStateOf(original?.favorite ?: false) }
     // Parola kilidi (uygulama parolası). Şifreli depo şifrelemesi bundan ayrıdır, buildItem'da uygulanır.
-    var locked by rememberSaveable { mutableStateOf(original?.locked == true && !pinItem) }
+    var locked by rememberSaveable { mutableStateOf(original?.locked == true && !PinVault.isPinItem(original)) }
     var archived by rememberSaveable { mutableStateOf(original?.archived ?: false) }
     var depotId by rememberSaveable { mutableStateOf(original?.depotId ?: 0) }
     var depotPicker by remember { mutableStateOf(false) }
