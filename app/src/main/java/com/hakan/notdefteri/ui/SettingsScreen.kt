@@ -339,9 +339,13 @@ fun LockScreen(onUnlocked: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Image(painterResource(R.drawable.logo), null, Modifier.size(110.dp).clip(CircleShape))
-        Spacer(Modifier.height(20.dp))
-        Text("Not Defteri kilitli", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Image(painterResource(R.drawable.logo), null, Modifier.size(170.dp).clip(CircleShape))
+        Spacer(Modifier.height(24.dp))
+        // Renk açıkça verilir: kilit ekranı Surface dışında çizildiği için varsayılan renk siyah kalıyordu
+        Text(
+            "Not Defteri kilitli", fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
         Spacer(Modifier.height(16.dp))
         PasswordField(pw, { pw = it; error = false }, "Parola", error)
         if (error) Text("Parola yanlış", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)

@@ -79,6 +79,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Kamera / galeriye gidip dönmek kilitlemesin diye 60 saniye tolerans
+        // Şifreli depo: 60 saniyeden uzun arka planda kalınca kilit kapanır (uygulama kilidi açık olmasa da)
+        if (stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 60_000) {
+            com.hakan.notdefteri.security.PinVault.lock()
+        }
         if (lockEnabled() && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 60_000) {
             Vault.lock()
             appLocked = true

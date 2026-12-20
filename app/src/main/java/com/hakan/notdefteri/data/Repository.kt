@@ -182,14 +182,20 @@ object Repository {
         _depots.value = _depots.value.map { if (it.id == id) renamed else it }
     }
 
-    /** Depoyu siler; içindeki notlar ve görevler ana listeye geri döner, hiçbiri silinmez. */
+    /**
+     * Depoyu siler; içindeki notlar ve görevler ana listeye geri döner, hiçbiri silinmez.
+     * Şifreli depoda önce notların şifresi çözülür; çözülemezse depo silinmez ve false döner.
+     */
     @Synchronized
-    fun deleteDepot(id: Int) {
+    fun deleteDepot(id: Int): Boolean {
+        if (com.hakan.notdefteri.security.PinVault.isSecure(id) &&
+            !com.hakan.notdefteri.security.PinVault.decryptDepot(id)) return false
         _items.value.filter { it.archived && it.depotId == id }.forEach {
             upsert(it.copy(archived = false, depotId = 0))
         }
         db.removeDepot(id)
         _depots.value = _depots.value.filterNot { it.id == id }
+        return true
     }
 
     /** Öğeyi verilen depoya taşır. */

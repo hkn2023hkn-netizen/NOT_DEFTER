@@ -64,6 +64,7 @@ import coil.compose.AsyncImage
 import com.hakan.notdefteri.data.Item
 import com.hakan.notdefteri.data.Markdown
 import com.hakan.notdefteri.data.Repository
+import com.hakan.notdefteri.security.PinVault
 import java.io.File
 
 private fun Item.matches(q: String) =
@@ -108,12 +109,18 @@ private fun SearchAndFilter(
 /** Öğe, açık olan listeye (ana liste ya da seçili depo) ait mi? */
 private fun Item.inView(depot: Int?) = if (depot == null) !archived else archived && depotId == depot
 
-/** Açık depo silindiyse ana listeye dön. */
+/** Açık depo silindiyse ya da şifreli deponun kilidi kapandıysa ana listeye dön. */
 @Composable
 private fun ResetIfDepotMissing(depot: Int?, reset: () -> Unit) {
     val depots by Repository.depots.collectAsState()
     if (depot != null && depots.none { it.id == depot }) LaunchedEffect(depot) { reset() }
+    val unlocked = PinVault.isUnlocked
+    if (depot != null && !unlocked && PinVault.isSecure(depot)) LaunchedEffect(depot, unlocked) { reset() }
 }
+
+/** Şifreli depodaki notları (kilit açıkken) çözülmüş hâlleriyle göster. Çözülmüş kopyalar kaydedilmez. */
+private fun List<Item>.revealed(depot: Int?) =
+    if (depot != null && PinVault.isSecure(depot) && PinVault.isUnlocked) map { PinVault.reveal(it) } else this
 
 private fun Item.hasVoice() = voice || audios.isNotEmpty()
 
@@ -123,7 +130,7 @@ fun NotesScreen(notes: List<Item>, onOpen: (Int) -> Unit) {
     var depot by rememberSaveable { mutableStateOf<Int?>(null) }
     ResetIfDepotMissing(depot) { depot = null }
     // Depodaki notlar ana listede görünmez; yalnızca o depo seçilince listelenir
-    val inDepot = notes.filter { it.inView(depot) }
+    val inDepot = notes.filter { it.inView(depot) }.revealed(depot)
     val shown = inDepot.filter { it.matches(query) }.sortedForList()
     Column {
         SearchAndFilter(query, { query = it }, notes, depot, { depot = it })
@@ -238,7 +245,7 @@ fun TasksScreen(tasks: List<Item>, onOpen: (Int) -> Unit) {
     var depot by rememberSaveable { mutableStateOf<Int?>(null) }
     ResetIfDepotMissing(depot) { depot = null }
     var showAllDone by rememberSaveable { mutableStateOf(false) }
-    val inDepot = tasks.filter { it.inView(depot) }
+    val inDepot = tasks.filter { it.inView(depot) }.revealed(depot)
     val filtered = inDepot.filter { it.matches(query) }
     val active = filtered.filter { !it.done }.sortedWith(
         compareByDescending<Item> { it.pinned }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenByDescending { it.updatedAt }

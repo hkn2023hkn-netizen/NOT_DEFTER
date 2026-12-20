@@ -35,4 +35,26 @@ object Settings {
     var passwordCheck: String?
         get() = prefs.getString("pw_check", null)
         set(v) = prefs.edit().putString("pw_check", v).apply()
+
+    // ---- Şifreli depolar (4 rakamlı PIN) ----
+    var pinSalt: String?
+        get() = prefs.getString("pin_salt", null)
+        set(v) = prefs.edit().putString("pin_salt", v).apply()
+
+    var pinCheck: String?
+        get() = prefs.getString("pin_check", null)
+        set(v) = prefs.edit().putString("pin_check", v).apply()
+
+    var pinFails: Int
+        get() = prefs.getInt("pin_fails", 0)
+        set(v) = prefs.edit().putInt("pin_fails", v).apply()
+
+    var pinLockUntil: Long
+        get() = prefs.getLong("pin_lock_until", 0L)
+        set(v) = prefs.edit().putLong("pin_lock_until", v).apply()
+
+    /** Şifreli olan depoların kimlikleri. */
+    var secureDepots: Set<Int>
+        get() = prefs.getStringSet("secure_depots", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()
+        set(v) = prefs.edit().putStringSet("secure_depots", v.map { it.toString() }.toSet()).apply()
 }

@@ -21,6 +21,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Password
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.hakan.notdefteri.data.Depot
 import com.hakan.notdefteri.data.Item
 import com.hakan.notdefteri.data.Repository
+import com.hakan.notdefteri.security.PinVault
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 
 private val DepotGreen = Color(0xFF6B8F6B)
 private val DepotGreenDark = Color(0xFF3E5B3E)
@@ -96,6 +102,18 @@ fun DepotPickerDialog(
 ) {
     val depots by Repository.depots.collectAsState()
     var creating by remember { mutableStateOf(false) }
+    var pinFor by remember { mutableStateOf<Int?>(null) }
+    // Şifreli depoya taşımak için kilidin açık olması gerekir
+    fun pick(id: Int) { if (PinVault.isSecure(id) && !PinVault.isUnlocked) pinFor = id else onPick(id) }
+
+    pinFor?.let { id ->
+        PinUnlockDialog(
+            title = Repository.depot(id)?.name ?: "Şifreli depo",
+            onDismiss = { pinFor = null },
+            onUnlocked = { pinFor = null; onPick(id) }
+        )
+        return
+    }
 
     if (creating) {
         DepotNameDialog(
@@ -120,11 +138,11 @@ fun DepotPickerDialog(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !here) { onPick(depot.id) }
+                            .clickable(enabled = !here) { pick(depot.id) }
                             .padding(vertical = 12.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Archive, null, Modifier.size(20.dp), tint = DepotGreen)
+                        Icon(if (PinVault.isSecure(depot.id)) Icons.Filled.Lock else Icons.Filled.Archive, null, Modifier.size(20.dp), tint = DepotGreen)
                         Spacer(Modifier.width(12.dp))
                         Text(
                             depot.name, fontSize = 16.sp, modifier = Modifier.weight(1f),
@@ -163,11 +181,24 @@ fun DepotButton(items: List<Item>, current: Int?, onSelect: (Int?) -> Unit) {
     val depots by Repository.depots.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
+    var pinFor by remember { mutableStateOf<Int?>(null) }
     val total = items.count { it.archived }
+
+    // Şifreli depodan çıkınca kilit hemen kapanır
+    fun leave() { if (current != null && PinVault.isSecure(current)) PinVault.lock(); onSelect(null) }
+    fun open(id: Int) { if (PinVault.isSecure(id) && !PinVault.isUnlocked) pinFor = id else onSelect(id) }
+
+    pinFor?.let { id ->
+        PinUnlockDialog(
+            title = Repository.depot(id)?.name ?: "Şifreli depo",
+            onDismiss = { pinFor = null },
+            onUnlocked = { pinFor = null; onSelect(id) }
+        )
+    }
 
     Box {
         Button(
-            onClick = { if (current != null) onSelect(null) else menu = true },
+            onClick = { if (current != null) leave() else menu = true },
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (current != null) DepotGreenDark else DepotGreen,
                 contentColor = Color.White
@@ -191,8 +222,8 @@ fun DepotButton(items: List<Item>, current: Int?, onSelect: (Int?) -> Unit) {
                             Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
-                    leadingIcon = { Icon(Icons.Filled.Archive, null, tint = DepotGreen) },
-                    onClick = { menu = false; onSelect(depot.id) }
+                    leadingIcon = { Icon(if (PinVault.isSecure(depot.id)) Icons.Filled.Lock else Icons.Filled.Archive, null, tint = DepotGreen) },
+                    onClick = { menu = false; open(depot.id) }
                 )
             }
             if (depots.isNotEmpty()) HorizontalDivider()
@@ -218,13 +249,27 @@ fun DepotButton(items: List<Item>, current: Int?, onSelect: (Int?) -> Unit) {
 fun DepotHeader(depot: Depot, count: Int, onDeleted: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var lockMenu by remember { mutableStateOf(false) }
+    var setPin by remember { mutableStateOf(false) }      // ilk PIN ya da PIN değiştirme
+    var askPin by remember { mutableStateOf(false) }      // PIN var ama kilit kapalı: şifrelemeden önce sor
+    var confirmUnsecure by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }   // şifreleme durumu değişince başlığı yenile
+    val secure = remember(tick, depot.id) { PinVault.isSecure(depot.id) }
+
+    fun secureNow() {
+        if (PinVault.secureDepot(depot.id)) {
+            tick++
+            Toast.makeText(context, "\"${depot.name}\" artık şifreli", Toast.LENGTH_SHORT).show()
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Archive, null, Modifier.size(18.dp), tint = DepotGreenDark)
+        Icon(if (secure) Icons.Filled.Lock else Icons.Filled.Archive, null, Modifier.size(18.dp), tint = DepotGreenDark)
         Spacer(Modifier.width(8.dp))
         Text(
             depot.name, fontWeight = FontWeight.Bold, fontSize = 16.sp,
@@ -233,8 +278,70 @@ fun DepotHeader(depot: Depot, count: Int, onDeleted: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Text("($count)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         Spacer(Modifier.weight(1f))
+        Box {
+            IconButton(onClick = {
+                when {
+                    secure -> lockMenu = true
+                    !PinVault.hasPin -> setPin = true
+                    PinVault.isUnlocked -> secureNow()
+                    else -> askPin = true
+                }
+            }) {
+                Icon(if (secure) Icons.Filled.Lock else Icons.Filled.LockOpen, if (secure) "Şifre ayarları" else "Depoyu şifrele",
+                    tint = if (secure) DepotGreenDark else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(expanded = lockMenu, onDismissRequest = { lockMenu = false }) {
+                DropdownMenuItem(
+                    text = { Text("PIN'i değiştir") },
+                    leadingIcon = { Icon(Icons.Filled.Password, null) },
+                    onClick = { lockMenu = false; setPin = true }
+                )
+                DropdownMenuItem(
+                    text = { Text("Şifrelemeyi kaldır") },
+                    leadingIcon = { Icon(Icons.Filled.LockOpen, null) },
+                    onClick = { lockMenu = false; confirmUnsecure = true }
+                )
+            }
+        }
         IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, "Depoyu yeniden adlandır") }
         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Depoyu sil") }
+    }
+
+    if (setPin) {
+        PinSetDialog(
+            title = if (PinVault.hasPin) "Yeni PIN" else "Şifreli depo PIN'i",
+            onDismiss = { setPin = false },
+            onSet = { pin ->
+                setPin = false
+                val first = !PinVault.hasPin
+                if (PinVault.setPin(pin)) {
+                    if (!secure) secureNow()
+                    else Toast.makeText(context, "PIN değiştirildi", Toast.LENGTH_SHORT).show()
+                } else if (!first) Toast.makeText(context, "PIN değiştirilemedi", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+    if (askPin) {
+        PinUnlockDialog(
+            title = "\"${depot.name}\" şifrelensin",
+            onDismiss = { askPin = false },
+            onUnlocked = { askPin = false; secureNow() }
+        )
+    }
+    if (confirmUnsecure) {
+        AlertDialog(
+            onDismissRequest = { confirmUnsecure = false },
+            title = { Text("Şifreleme kaldırılsın mı?") },
+            text = { Text("\"${depot.name}\" içindeki notlar şifresiz olur ve depo PIN sormadan açılır.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUnsecure = false
+                    if (PinVault.decryptDepot(depot.id)) { tick++; Toast.makeText(context, "Şifreleme kaldırıldı", Toast.LENGTH_SHORT).show() }
+                    else Toast.makeText(context, "Şifre çözülemedi, hiçbir şey değişmedi", Toast.LENGTH_LONG).show()
+                }) { Text("Kaldır") }
+            },
+            dismissButton = { TextButton(onClick = { confirmUnsecure = false }) { Text("Vazgeç") } }
+        )
     }
 
     if (renaming) {
@@ -259,8 +366,10 @@ fun DepotHeader(depot: Depot, count: Int, onDeleted: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    Repository.deleteDepot(depot.id)
-                    onDeleted()
+                    if (Repository.deleteDepot(depot.id)) {
+                        if (secure) PinVault.lock()
+                        onDeleted()
+                    } else Toast.makeText(context, "Şifreli notlar çözülemedi, depo silinmedi", Toast.LENGTH_LONG).show()
                 }) { Text("Depoyu sil") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } }

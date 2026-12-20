@@ -124,6 +124,7 @@ import com.hakan.notdefteri.data.Item
 import com.hakan.notdefteri.data.ItemType
 import com.hakan.notdefteri.data.Markdown
 import com.hakan.notdefteri.data.Repository
+import com.hakan.notdefteri.security.PinVault
 import com.hakan.notdefteri.io.ExportFormat
 import com.hakan.notdefteri.io.Exporter
 import com.hakan.notdefteri.io.ImageText
@@ -194,7 +195,16 @@ private fun copyToPhotos(context: Context, uri: Uri): String? = try {
 @Composable
 fun EditorScreen(itemId: Int, newType: ItemType, presetDue: Long?, onClose: () -> Unit, startVoice: Boolean = false) {
     val original = remember(itemId) { Repository.get(itemId) }
-    var unlocked by remember { mutableStateOf(original?.locked != true || Vault.isUnlocked) }
+    // Şifreli depodaki not PIN ile, parolayla kilitlenmiş not uygulama parolasıyla açılır
+    val pinItem = remember(itemId) { PinVault.isPinItem(original) }
+    var unlocked by remember { mutableStateOf(original?.locked != true || (if (pinItem) PinVault.isUnlocked else Vault.isUnlocked)) }
+    if (!unlocked && pinItem) {
+        BackHandler { onClose() }
+        FullScreenCenter {
+            PinUnlockDialog(title = "Şifreli not", onDismiss = onClose, onUnlocked = { unlocked = true })
+        }
+        return
+    }
     if (!unlocked) {
         BackHandler { onClose() }
         FullScreenCenter {
@@ -208,7 +218,8 @@ fun EditorScreen(itemId: Int, newType: ItemType, presetDue: Long?, onClose: () -
         return
     }
     val plain = remember(itemId) {
-        if (original?.locked == true) Vault.decrypt(original) else (original?.title ?: "") to (original?.content ?: "")
+        if (original?.locked == true) (if (pinItem) PinVault.decrypt(original) else Vault.decrypt(original))
+        else (original?.title ?: "") to (original?.content ?: "")
     }
     if (plain == null) {
         // Şifre çözülemedi: içeriği bozmamak için düzenleyiciyi açma
@@ -250,7 +261,8 @@ private fun EditorContent(
     var done by rememberSaveable { mutableStateOf(original?.done ?: false) }
     var pinned by rememberSaveable { mutableStateOf(original?.pinned ?: false) }
     var favorite by rememberSaveable { mutableStateOf(original?.favorite ?: false) }
-    var locked by rememberSaveable { mutableStateOf(original?.locked ?: false) }
+    // Parola kilidi (uygulama parolası). Şifreli depo şifrelemesi bundan ayrıdır, buildItem'da uygulanır.
+    var locked by rememberSaveable { mutableStateOf(original?.locked == true && !pinItem) }
     var archived by rememberSaveable { mutableStateOf(original?.archived ?: false) }
     var depotId by rememberSaveable { mutableStateOf(original?.depotId ?: 0) }
     var depotPicker by remember { mutableStateOf(false) }
@@ -287,7 +299,13 @@ private fun EditorContent(
             archived = archived, audios = audiosSaved.toList(), voice = voiceNote,
             files = filesSaved.toList(), depotId = depotId,
         )
-        return if (locked) base.copy(title = "", content = Vault.encrypt(base.title, base.content)) else base
+        return when {
+            // Şifreli depodaki öğe her zaman PIN ile şifrelenir (kilit kapalıysa hata verir, kayıt atlanır)
+            archived && PinVault.isSecure(depotId) ->
+                base.copy(title = "", content = PinVault.encrypt(base.title, base.content), locked = true)
+            locked -> base.copy(title = "", content = Vault.encrypt(base.title, base.content))
+            else -> base
+        }
     }
 
     // Otomatik kayıt: her değişiklikte hemen veritabanına yazılır
@@ -440,7 +458,8 @@ private fun EditorContent(
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Diğer") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
+                            // Şifreli depodaki not zaten PIN ile şifreli; ayrıca parola kilidi gerekmez
+                            if (!(archived && PinVault.isSecure(depotId))) DropdownMenuItem(
                                 text = { Text(if (locked) "Kilidi kaldır" else "Parola ile kilitle") },
                                 leadingIcon = { Icon(if (locked) Icons.Filled.LockOpen else Icons.Filled.Lock, null) },
                                 onClick = { menu = false; toggleLock() }
@@ -522,7 +541,12 @@ private fun EditorContent(
                     Icon(Icons.Filled.Archive, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
                     val depotName = Repository.depots.collectAsState().value.firstOrNull { it.id == depotId }?.name ?: "DEPO"
-                    Text("Bu not \"$depotName\" deposunda saklanıyor", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val pinSecured = PinVault.isSecure(depotId)
+                    Text(
+                        if (pinSecured) "Bu not şifreli \"$depotName\" deposunda, AES-256 ile şifreli saklanıyor"
+                        else "Bu not \"$depotName\" deposunda saklanıyor",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             if (locked) {
