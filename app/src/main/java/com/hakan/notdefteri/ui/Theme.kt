@@ -22,7 +22,8 @@ val Gold = Color(0xFFE0A800)
 /** Not kağıdı renkleri. Koyu temada kağıt sarı kalır ama göz yormaması için biraz koyulaşır. */
 data class PaperColors(val paper: Color, val strip: Color, val line: Color, val ink: Color, val inkSoft: Color)
 
-private val LightPaper = PaperColors(NoteYellow, NoteYellowDark, NoteLine, Color(0xFF212121), Color(0xFF4E342E))
+// Açık mod: nane yeşili kâğıt (koyu modda sarı kalır)
+private val LightPaper = PaperColors(Color(0xFFE6F2EA), Color(0xFF9CCBAE), Color(0x332E5E3E), Color(0xFF1B2E22), Color(0xFF3E5A48))
 private val DarkPaper = PaperColors(Color(0xFFD9C75A), Color(0xFFB8961E), Color(0x33000000), Color(0xFF1B1B1B), Color(0xFF3E2723))
 
 val LocalPaper = staticCompositionLocalOf { LightPaper }
@@ -62,7 +63,8 @@ fun NotDefteriTheme(content: @Composable () -> Unit) {
             primaryContainer = Color(0xFFD6E4F5),
             secondary = Gold,
             onSecondary = Color.Black,
-            secondaryContainer = NoteYellow,
+            secondaryContainer = Color(0xFFCDE6D5),   // nane yeşili kâğıtla uyumlu düğmeler
+            onSecondaryContainer = Color(0xFF1B2E22),
             tertiary = Color(0xFFE53935),
             background = Color(0xFFF5F3EE),
             surface = Color(0xFFF5F3EE),

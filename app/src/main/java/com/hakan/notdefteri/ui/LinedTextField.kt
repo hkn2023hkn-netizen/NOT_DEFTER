@@ -53,7 +53,7 @@ fun LinedTextField(
             .drawBehind {
                 val l = layout ?: return@drawBehind
                 val top = PadV.toPx()
-                val gap = 5.dp.toPx() // yazının altı ile çizgi arasındaki boşluk
+                val gap = 2.dp.toPx() // yazı çizgiye otursun: taban çizgisinin hemen altı
                 val stroke = 1.dp.toPx()
                 val lineCount = l.lineCount
                 val step = if (lineCount > 0) l.getLineBottom(0) - l.getLineTop(0) else textStyle.fontSize.toPx() * 1.6f

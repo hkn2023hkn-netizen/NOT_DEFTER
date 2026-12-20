@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -327,32 +328,47 @@ fun TrashScreen(onBack: () -> Unit) {
     }
 }
 
-/** Uygulama kilidi ekranı. */
+/**
+ * Uygulama kilidi ekranı. Üstte pusula ve "AJANDA"; parola doğru yazılınca düğmeye gerek kalmadan açılır.
+ * Doğrulama (PBKDF2) yazarken arka planda, kısa bir beklemeyle yapılır.
+ */
 @Composable
 fun LockScreen(onUnlocked: () -> Unit) {
     var pw by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf(false) }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Image(painterResource(R.drawable.logo), null, Modifier.size(170.dp).clip(CircleShape))
-        Spacer(Modifier.height(24.dp))
-        // Renk açıkça verilir: kilit ekranı Surface dışında çizildiği için varsayılan renk siyah kalıyordu
+    LaunchedEffect(pw) {
+        if (pw.length < 4) return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Vault.unlock(pw) }
+        if (ok) onUnlocked()
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .padding(top = 96.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(painterResource(R.drawable.logo), null, Modifier.size(170.dp).clip(CircleShape))
+            Spacer(Modifier.height(20.dp))
+            // Renk açıkça verilir: kilit ekranı Surface dışında çizildiği için varsayılan renk siyah kalıyordu
+            Text(
+                "AJANDA", fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(Modifier.height(40.dp))
+            PasswordField(pw, { pw = it }, "Parola")
+        }
         Text(
-            "Not Defteri kilitli", fontSize = 28.sp, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+            "Made by Hakan",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 28.dp)
         )
-        Spacer(Modifier.height(16.dp))
-        PasswordField(pw, { pw = it; error = false }, "Parola", error)
-        if (error) Text("Parola yanlış", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { if (Vault.unlock(pw)) onUnlocked() else error = true },
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Kilidi aç", fontSize = 17.sp) }
     }
 }
